@@ -24,11 +24,13 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install dependencies
-        run: npm install
+      - name: Clean install dependencies
+        run: |
+          rm -rf node_modules
+          npm install
 
       - name: Sync Capacitor
-        run: npx cap sync android
+        run: node ./node_modules/@capacitor/cli/bin/capacitor sync android
 
       - name: Fix gradlew line endings and permissions
         run: |
