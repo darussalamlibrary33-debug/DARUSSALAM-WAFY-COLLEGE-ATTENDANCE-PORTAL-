@@ -24,21 +24,20 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Clean install dependencies
-        run: |
-          rm -rf node_modules
-          npm install
+      - name: Install dependencies
+        run: npm install
 
-      - name: Sync Capacitor
-        run: npx cap sync android
-
-      - name: Fix gradlew line endings and permissions
+      - name: Prepare web directory and Android platform
         run: |
-          sed -i 's/\r$//' android/gradlew
-          chmod +x android/gradlew
+          mkdir -p www
+          touch www/index.html
+          rm -rf android
+          npx cap add android
+          npx cap sync android
 
       - name: Build Debug APK
         run: |
+          chmod +x android/gradlew
           cd android
           ./gradlew assembleDebug
 
