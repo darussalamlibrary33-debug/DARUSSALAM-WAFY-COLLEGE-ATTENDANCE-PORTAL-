@@ -24,16 +24,18 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Install dependencies
-        run: npm install
+      - name: Clean install dependencies
+        run: |
+          rm -rf node_modules
+          npm install
 
       - name: Prepare web directory and Android platform
         run: |
           mkdir -p www
           touch www/index.html
           rm -rf android
-          npx cap add android
-          npx cap sync android
+          node ./node_modules/@capacitor/cli/bin/capacitor add android
+          node ./node_modules/@capacitor/cli/bin/capacitor sync android
 
       - name: Build Debug APK
         run: |
