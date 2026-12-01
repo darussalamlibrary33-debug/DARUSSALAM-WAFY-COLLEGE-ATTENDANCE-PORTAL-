@@ -28,6 +28,7 @@ jobs:
         run: |
           rm -rf node_modules
           npm install
+          npm install -D @capacitor/assets
 
       - name: Prepare web directory and Android platform
         run: |
@@ -37,16 +38,41 @@ jobs:
           node ./node_modules/@capacitor/cli/bin/capacitor add android
           node ./node_modules/@capacitor/cli/bin/capacitor sync android
 
-      - name: Enable Desktop View in WebView
+      - name: Generate App Icon
+        run: |
+          if [ -f "assets/icon.png" ]; then
+            npx capacitor-assets generate --android --iconBackgroundColor '#ffffff'
+          fi
+
+      - name: Add FileProvider and Permissions for PDF Auto-Open
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's/<application/<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" \/>\n    <application/' "$MANIFEST"
+
+      - name: Enable PDF Download & Auto-Open in MainActivity
         run: |
           MAIN_ACTIVITY=$(find android/app/src/main/java -name "MainActivity.java")
           cat << 'EOF' > "$MAIN_ACTIVITY"
           package com.college.attendance;
 
+          import android.content.ContentValues;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Build;
           import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.webkit.DownloadListener;
+          import android.webkit.JavascriptInterface;
           import android.webkit.WebSettings;
           import android.webkit.WebView;
+          import android.widget.Toast;
+          import androidx.core.content.FileProvider;
           import com.getcapacitor.BridgeActivity;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.OutputStream;
 
           public class MainActivity extends BridgeActivity {
               @Override
@@ -54,13 +80,95 @@ jobs:
                   super.onCreate(savedInstanceState);
                   WebView webView = this.bridge.getWebView();
                   WebSettings settings = webView.getSettings();
-                  settings.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
-                  settings.setUseWideViewPort(true);
-                  settings.setLoadWithOverviewMode(true);
-                  settings.setSupportZoom(true);
-                  settings.setBuiltInZoomControls(true);
-                  settings.setDisplayZoomControls(false);
-                  webView.setInitialScale(100);
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setAllowFileAccess(true);
+                  settings.setAllowContentAccess(true);
+
+                  webView.addJavascriptInterface(new PdfDownloader(), "AndroidPdfDownloader");
+
+                  webView.setDownloadListener(new DownloadListener() {
+                      @Override
+                      public void onDownloadStart(String url, String userAgent, String contentDisposition, String mimetype, long contentLength) {
+                          if (url.startsWith("data:")) {
+                              saveAndOpenBase64Pdf(url, "Attendance_Report_" + System.currentTimeMillis() + ".pdf");
+                          } else if (url.startsWith("blob:")) {
+                              String js = "javascript:var xhr = new XMLHttpRequest();" +
+                                          "xhr.open('GET', '" + url + "', true);" +
+                                          "xhr.responseType = 'blob';" +
+                                          "xhr.onload = function(e) {" +
+                                          "  if (this.status == 200) {" +
+                                          "    var blob = this.response;" +
+                                          "    var reader = new FileReader();" +
+                                          "    reader.readAsDataURL(blob);" +
+                                          "    reader.onloadend = function() {" +
+                                          "      AndroidPdfDownloader.processBase64(reader.result);" +
+                                          "    }" +
+                                          "  }" +
+                                          "};" +
+                                          "xhr.send();";
+                              webView.loadUrl(js);
+                          } else {
+                              Intent i = new Intent(Intent.ACTION_VIEW);
+                              i.setData(Uri.parse(url));
+                              startActivity(i);
+                          }
+                      }
+                  });
+              }
+
+              public class PdfDownloader {
+                  @JavascriptInterface
+                  public void processBase64(String base64Data) {
+                      saveAndOpenBase64Pdf(base64Data, "Attendance_Report_" + System.currentTimeMillis() + ".pdf");
+                  }
+              }
+
+              private void saveAndOpenBase64Pdf(String base64Url, String fileName) {
+                  try {
+                      String base64Content = base64Url.contains(",") ? base64Url.split(",")[1] : base64Url;
+                      byte[] pdfBytes = Base64.decode(base64Content, Base64.DEFAULT);
+                      Uri fileUri = null;
+
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          ContentValues values = new ContentValues();
+                          values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                          values.put(MediaStore.Downloads.MIME_TYPE, "application/pdf");
+                          values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+
+                          Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                          if (uri != null) {
+                              try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                                  out.write(pdfBytes);
+                              }
+                              fileUri = uri;
+                          }
+                      } else {
+                          File downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                          File file = new File(downloadsDir, fileName);
+                          try (FileOutputStream fos = new FileOutputStream(file)) {
+                              fos.write(pdfBytes);
+                          }
+                          fileUri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
+                      }
+
+                      final Uri finalUri = fileUri;
+                      runOnUiThread(() -> {
+                          Toast.makeText(MainActivity.this, "PDF Saved to Downloads!", Toast.LENGTH_SHORT).show();
+                          if (finalUri != null) {
+                              try {
+                                  Intent intent = new Intent(Intent.ACTION_VIEW);
+                                  intent.setDataAndType(finalUri, "application/pdf");
+                                  intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                                  startActivity(intent);
+                              } catch (Exception e) {
+                                  Toast.makeText(MainActivity.this, "Saved in Downloads folder. Open with a PDF Viewer.", Toast.LENGTH_LONG).show();
+                              }
+                          }
+                      });
+                  } catch (Exception e) {
+                      runOnUiThread(() -> Toast.makeText(MainActivity.this, "Download Error: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                  }
               }
           }
           EOF
