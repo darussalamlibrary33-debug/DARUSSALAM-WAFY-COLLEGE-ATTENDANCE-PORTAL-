@@ -16,7 +16,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Set up Java
         uses: actions/setup-java@v5
@@ -30,7 +30,7 @@ jobs:
           npm install
 
       - name: Sync Capacitor
-        run: node ./node_modules/@capacitor/cli/bin/capacitor sync android
+        run: npx cap sync android
 
       - name: Fix gradlew line endings and permissions
         run: |
