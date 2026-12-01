@@ -1,0 +1,9 @@
+{
+  "appId": "com.college.attendance",
+  "appName": "AttendanceApp",
+  "webDir": "www",
+  "server": {
+    "url": "https://script.google.com/macros/s/AKfycbxHhgYyCXCyBsVY_jOpQL3kB4KumJiu92x_1HJL5LJRvVDOxoC1r0k1K8ubqK1mjS1o/exec",
+    "cleartext": true
+  }
+}
