@@ -37,6 +37,34 @@ jobs:
           node ./node_modules/@capacitor/cli/bin/capacitor add android
           node ./node_modules/@capacitor/cli/bin/capacitor sync android
 
+      - name: Enable Desktop View in WebView
+        run: |
+          MAIN_ACTIVITY=$(find android/app/src/main/java -name "MainActivity.java")
+          cat << 'EOF' > "$MAIN_ACTIVITY"
+          package com.college.attendance;
+
+          import android.os.Bundle;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  WebView webView = this.bridge.getWebView();
+                  WebSettings settings = webView.getSettings();
+                  settings.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+                  settings.setUseWideViewPort(true);
+                  settings.setLoadWithOverviewMode(true);
+                  settings.setSupportZoom(true);
+                  settings.setBuiltInZoomControls(true);
+                  settings.setDisplayZoomControls(false);
+                  webView.setInitialScale(100);
+              }
+          }
+          EOF
+
       - name: Build Debug APK
         run: |
           chmod +x android/gradlew
